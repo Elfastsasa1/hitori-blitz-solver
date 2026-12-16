@@ -1,8 +1,8 @@
 # hitori-blitz-solver
 
 [![make.fun · u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54](https://make.fun/badge/u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54.svg)](https://make.fun/bounty/u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54?utm_source=github&utm_medium=readme&utm_campaign=u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54)
-[![rank](https://make.fun/badge/u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54/OWNER/REPO/rank.svg)](https://make.fun/bounty/u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54)
-[![reward](https://make.fun/badge/u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54/OWNER/REPO/reward.svg)](https://make.fun/bounty/u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54?utm_source=github&utm_medium=readme&utm_campaign=u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54)
+[![rank](https://make.fun/badge/u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54/Elfastsasa1/hitori-blitz-solver/rank.svg)](https://make.fun/bounty/u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54)
+[![reward](https://make.fun/badge/u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54/Elfastsasa1/hitori-blitz-solver/reward.svg)](https://make.fun/bounty/u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54?utm_source=github&utm_medium=readme&utm_campaign=u-kin-hitori-blitz-fastest-exact-solver-wins-fdf3fe54)
 
 Exact Hitori solver in pure Python 3.13, standard library only. It reads every puzzle of one test
 file, shades cells so that no digit repeats among the unshaded cells of a row or column, no two
