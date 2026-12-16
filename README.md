@@ -20,18 +20,32 @@ The program reads the single test file in `/input/<id>.in` (or `$MAKEFUN_INPUT_D
 
 ## Method
 
-Constraint propagation to a fixed point, then a depth-first search:
+The board lives in one padded bit plane: cell `(r, c)` is bit `r*(C+1)+c`, so a row is `C`
+contiguous bits and a column is a stride of `C+1` bits. Every rule below is then a few shifts
+and masks on a single Python integer, and the per-digit masks come from nine
+`bytes.translate` passes squeezed down from one byte per cell to one bit per cell.
+
+Deductions, applied to a fixed point:
 
 - a shaded cell's orthogonal neighbours are unshaded;
 - an unshaded cell shades every same-digit cell of its row and column;
-- a cell whose digit has no other unshaded or undecided copy in its row and column is unshaded;
-- a cell between two equal digits in a line is unshaded, and two equal digits side by side shade
-  every other copy of that digit in the line;
-- a cell whose shading would split the unshaded cells is unshaded: one iterative Tarjan pass over
-  the non-shaded cells finds those cut cells and the component count at every fixed point.
+- a cell whose digit has no other unshaded or undecided copy left in its row and column is
+  unshaded;
+- a cell between two equal digits in a line is unshaded, and two equal digits side by side
+  shade every other copy of that digit in the line.
 
-The search branches on the undecided cell with the most same-digit rivals left, unshaded first,
-copying the state per branch. Every puzzle of the file is solved in one run.
+Connectivity is then checked and used as a deduction. One breadth-first pass over the
+non-shaded cells, kept as a list of distance layers, decides whether they still form one
+region. If they do, the cells whose shading could split them are found by a local test on
+those layer masks: for an undecided cell that is a cut candidate the pass is restarted from its
+neighbourhood with the cell removed, and a cell that no longer reaches its own neighbours is
+forced unshaded. Cells that cannot be a cut (at most one surviving neighbour, or all
+neighbours still joined through the diagonals) are masked out first, so the expensive test
+runs on a handful of cells.
+
+What remains is a depth-first search on the undecided cell with the most same-digit rivals
+left, unshaded first, copying the state per branch. Every puzzle of the file is solved in one
+run.
 
 ---
 

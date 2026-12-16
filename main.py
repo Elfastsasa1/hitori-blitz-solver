@@ -1,203 +1,323 @@
 import os
 
-NBRS = {}
+# ---------------------------------------------------------------------------
+# Hitori solver: bitmask constraint propagation + connectivity pruning + DFS.
+#
+# The board is mapped onto a padded bit plane: cell (r, c) is bit r*(C+1)+c,
+# so one row occupies C bits and one column is a stride of C+1 bits.  That
+# keeps horizontal and vertical adjacency apart in a single integer, so the
+# whole neighbourhood / flood fill / cut test is a handful of shifts.
+# ---------------------------------------------------------------------------
+
+_TBL = []
+for _d in range(9):
+    _t = bytearray(256)
+    _t[49 + _d] = 1
+    _TBL.append(bytes(_t))
+
+_GEOM = {}
+
+
+def _rep(v, period, width):
+    m = 0
+    k = 0
+    while period * k < width:
+        m |= v << (period * k)
+        k += 1
+    return m
+
+
+def _geom(R, C):
+    key = (R, C)
+    g = _GEOM.get(key)
+    if g is None:
+        S = C + 1
+        M = R * S
+        ROWM = []
+        for r in range(R):
+            m = 0
+            for c in range(C):
+                m |= 1 << (r * S + c)
+            ROWM.append(m)
+        COLM = []
+        for c in range(C):
+            m = 0
+            for r in range(R):
+                m |= 1 << (r * S + c)
+            COLM.append(m)
+        COLLAST = 0
+        for r in range(R):
+            COLLAST |= 1 << (r * S + C - 1)
+        CELLS = [r * S + c for r in range(R) for c in range(C)]
+        nbr = [()] * M
+        NBM = [0] * M
+        for r in range(R):
+            for c in range(C):
+                i = r * S + c
+                lst = []
+                nb = 0
+                if r:
+                    lst.append(i - S)
+                    nb |= 1 << (i - S)
+                if r + 1 < R:
+                    lst.append(i + S)
+                    nb |= 1 << (i + S)
+                if c:
+                    lst.append(i - 1)
+                    nb |= 1 << (i - 1)
+                if c + 1 < C:
+                    lst.append(i + 1)
+                    nb |= 1 << (i + 1)
+                nbr[i] = tuple(lst)
+                NBM[i] = nb
+        ALLM = 0
+        for i in CELLS:
+            ALLM |= 1 << i
+        LINEM = [0] * M
+        for r in range(R):
+            rm = ROWM[r]
+            for c in range(C):
+                LINEM[r * S + c] = rm | COLM[c]
+        BIT = [1 << i for i in range(M)]
+        # masks for squeezing one byte per cell down to one bit per cell
+        W = 64
+        while W < 8 * M:
+            W <<= 1
+        masks = []
+        L = 1
+        for _ in range(W.bit_length() - 4):
+            masks.append((7 * L, _rep((1 << (2 * L)) - 1, 16 * L, W)))
+            L <<= 1
+        g = (S, M, ALLM, tuple(CELLS), nbr, (R >> 1) * S + (C >> 1),
+             ROWM, COLM, NBM, BIT, LINEM, COLLAST, tuple(masks))
+        _GEOM[key] = g
+    return g
 
 
 def solve(R, C, rows):
-    N = R * C
-    d = [0] * N
-    for r in range(R):
-        row = rows[r]
-        base = r * C
-        for c in range(C):
-            d[base + c] = ord(row[c]) - 49
+    (S, M, ALLM, CELLS, nbr, MID, ROWM, COLM, NBM, BIT, LINEM, COLLAST,
+     MASKS) = _geom(R, C)
 
-    nbrs = NBRS.get((R, C))
-    if nbrs is None:
-        nbrs = [None] * N
-        for r in range(R):
-            base = r * C
-            for c in range(C):
-                i = base + c
-                lst = []
-                if r:
-                    lst.append(i - C)
-                if r + 1 < R:
-                    lst.append(i + C)
-                if c:
-                    lst.append(i - 1)
-                if c + 1 < C:
-                    lst.append(i + 1)
-                nbrs[i] = lst
-        NBRS[(R, C)] = nbrs
+    # one bitmask per digit: every cell holding that digit
+    bb = ''.join(row + '\n' for row in rows).encode('latin1')
+    DIGM = []
+    for d in range(9):
+        x = int.from_bytes(bb.translate(_TBL[d]), 'little')
+        for sh, m in MASKS:
+            x = (x | (x >> sh)) & m
+        DIGM.append(x)
 
-    peers = [[] for _ in range(N)]
-    stack = []
-    # rows
-    for r in range(R):
-        base = r * C
-        by = [[] for _ in range(9)]
-        for c in range(C):
-            by[d[base + c]].append(base + c)
-        for lst in by:
-            k = len(lst)
-            if k < 2:
-                continue
-            for a in range(k):
-                ia = lst[a]
-                for b in range(a + 1, k):
-                    ib = lst[b]
-                    peers[ia].append(ib)
-                    peers[ib].append(ia)
-                    gap = ib - ia
-                    if gap == 1:
-                        for m in range(k):
-                            if m != a and m != b:
-                                stack.append((lst[m], 2))
-                    elif gap == 2:
-                        stack.append((ia + 1, 1))
-    # columns
-    for c in range(C):
-        by = [[] for _ in range(9)]
-        for r in range(R):
-            by[d[r * C + c]].append(r * C + c)
-        for lst in by:
-            k = len(lst)
-            if k < 2:
-                continue
-            for a in range(k):
-                ia = lst[a]
-                for b in range(a + 1, k):
-                    ib = lst[b]
-                    peers[ia].append(ib)
-                    peers[ib].append(ia)
-                    gap = (ib - ia) // C
-                    if gap == 1:
-                        for m in range(k):
-                            if m != a and m != b:
-                                stack.append((lst[m], 2))
-                    elif gap == 2:
-                        stack.append((ia + C, 1))
-
-    cnt0 = [len(p) for p in peers]
-    state = [0] * N
-    return dfs(state, cnt0, stack, peers, nbrs, N)
-
-
-def propagate(state, cnt, stack, peers, nbrs):
-    pop = stack.pop
-    append = stack.append
-    while stack:
-        i, v = pop()
-        s = state[i]
-        if s:
-            if s != v:
-                return False
-            continue
-        state[i] = v
-        if v == 1:
-            for j in peers[i]:
-                sj = state[j]
-                if sj == 0:
-                    append((j, 2))
-                elif sj == 1:
-                    return False
+    # pm[i]: the same-digit rivals of cell i in its row and column
+    pm = [0] * M
+    pl = [()] * M
+    cnt0 = [0] * M
+    stack0 = []
+    for i in CELLS:
+        q = (DIGM[bb[i] - 49] & LINEM[i]) ^ BIT[i]
+        pm[i] = q
+        if q:
+            lst = []
+            x = q
+            while x:
+                low = x & -x
+                x ^= low
+                lst.append(low.bit_length() - 1)
+            pl[i] = tuple(lst)
+            cnt0[i] = len(lst)
         else:
-            for j in nbrs[i]:
-                sj = state[j]
-                if sj == 0:
-                    append((j, 1))
-                elif sj == 2:
-                    return False
-            for j in peers[i]:
-                c = cnt[j] - 1
-                cnt[j] = c
-                if c == 0 and state[j] == 0:
-                    append((j, 1))
-    return True
+            stack0.append((i, 1))
 
-
-def cuts(state, nbrs, N):
-    """Articulation points of the non-black cells, and the component count."""
-    index = [0] * N
-    low = [0] * N
-    arts = []
-    comps = 0
-    timer = 0
-    for root in range(N):
-        if state[root] == 2 or index[root]:
+    # the two gap rules: equal digits side by side shade every other copy,
+    # equal digits one cell apart leave the cell between them unshaded
+    for D in DIGM:
+        if not D:
             continue
-        comps += 1
-        # iterative DFS
-        stack = [(root, -1, 0)]
-        index[root] = low[root] = timer = timer + 1
-        children = 0
+        a = D & (D >> 1)
+        while a:
+            low = a & -a
+            a ^= low
+            o = D & ROWM[(low.bit_length() - 1) // S] & ~(low | (low << 1))
+            while o:
+                lo2 = o & -o
+                o ^= lo2
+                stack0.append((lo2.bit_length() - 1, 2))
+        g = D & (D >> 2) & ~COLLAST
+        while g:
+            low = g & -g
+            g ^= low
+            stack0.append((low.bit_length(), 1))
+        a = D & (D >> S)
+        while a:
+            low = a & -a
+            a ^= low
+            o = D & COLM[(low.bit_length() - 1) % S] & ~(low | (low << S))
+            while o:
+                lo2 = o & -o
+                o ^= lo2
+                stack0.append((lo2.bit_length() - 1, 2))
+        g = D & (D >> (2 * S))
+        while g:
+            low = g & -g
+            g ^= low
+            stack0.append((low.bit_length() - 1 + S, 1))
+
+    st0 = [0] * M
+
+    def propagate(stack, st, cnt, uns, bm):
+        push = stack.append
         while stack:
-            i, parent, k = stack.pop()
-            nb = nbrs[i]
-            advanced = False
-            while k < len(nb):
-                j = nb[k]
-                k += 1
-                if state[j] == 2 or j == parent:
-                    continue
-                if index[j]:
-                    if index[j] < low[i]:
-                        low[i] = index[j]
-                else:
-                    stack.append((i, parent, k))
-                    index[j] = low[j] = timer = timer + 1
-                    if i == root:
-                        children += 1
-                    stack.append((j, i, 0))
-                    advanced = True
-                    break
-            if advanced:
+            i, v = stack.pop()
+            s = st[i]
+            if s:
+                if s != v:
+                    return False, uns, bm
                 continue
-            # i finished
-            if i != root:
-                if low[i] < low[parent]:
-                    low[parent] = low[i]
-                if parent != root and low[i] >= index[parent]:
-                    arts.append(parent)
-        if children > 1:
-            arts.append(root)
-    return comps, arts
+            st[i] = v
+            uns ^= BIT[i]
+            if v == 1:
+                # unshaded: every rival must be shaded
+                for p in pl[i]:
+                    sp = st[p]
+                    if sp == 0:
+                        push((p, 2))
+                    elif sp == 1:
+                        return False, uns, bm
+            else:
+                # shaded: neighbours unshaded, and one rival fewer for each peer
+                bm |= BIT[i]
+                for q in nbr[i]:
+                    sq = st[q]
+                    if sq == 0:
+                        push((q, 1))
+                    elif sq == 2:
+                        return False, uns, bm
+                for p in pl[i]:
+                    c = cnt[p] - 1
+                    cnt[p] = c
+                    if c == 0 and st[p] == 0:
+                        push((p, 1))
+        return True, uns, bm
 
+    def analyze(stack, st, uns, bm, lastnb):
+        nb = ALLM & ~bm
+        if nb == lastnb:
+            return 2, nb
+        if not nb:
+            return 0, nb
+        a = nb >> MID
+        a &= -a
+        if a:
+            a <<= MID
+        else:
+            a = nb & -nb
+        reach = a
+        layers = [a]
+        while reach != nb:
+            new = (reach | (reach << 1) | (reach >> 1)
+                   | (reach << S) | (reach >> S)) & nb
+            if new == reach:
+                return 0, nb
+            reach = new
+            layers.append(reach)
+        if not uns:
+            return 2, nb
+        U = nb << S
+        D = nb >> S
+        L = nb << 1
+        Rt = nb >> 1
+        UL = nb << (S + 1)
+        UR = nb << (S - 1)
+        DL = nb >> (S - 1)
+        DR = nb >> (S + 1)
+        eUL = U & L & UL
+        eUR = U & Rt & UR
+        eDL = D & L & DL
+        eDR = D & Rt & DR
+        at2 = (U & D) | (U & L) | (U & Rt) | (D & L) | (D & Rt) | (L & Rt)
+        safe = (~at2
+                | (U & L & ~D & ~Rt & eUL)
+                | (U & Rt & ~D & ~L & eUR)
+                | (D & L & ~U & ~Rt & eDL)
+                | (D & Rt & ~U & ~L & eDR)
+                | (U & D & L & ~Rt & eUL & eDL)
+                | (U & D & Rt & ~L & eUR & eDR)
+                | (U & L & Rt & ~D & eUL & eUR)
+                | (D & L & Rt & ~U & eDL & eDR)
+                | (U & D & L & Rt & ((eUL & eUR & eDL) | (eUL & eUR & eDR)
+                                    | (eUL & eDL & eDR) | (eUR & eDL & eDR))))
+        cand = uns & ~safe
+        forced = 0
+        nlay = len(layers)
+        while cand:
+            low = cand & -cand
+            cand ^= low
+            t = NBM[low.bit_length() - 1] & nb
+            if not t:
+                continue
+            lo = 0
+            hi = nlay - 1
+            while lo < hi:
+                mid = (lo + hi) >> 1
+                if layers[mid] & low:
+                    hi = mid
+                else:
+                    lo = mid + 1
+            if lo:
+                reach = layers[lo - 1] & nb
+            else:
+                reach = t & -t
+            nb2 = nb & ~low
+            while True:
+                if reach & t == t:
+                    break
+                new = (reach | (reach << 1) | (reach >> 1)
+                       | (reach << S) | (reach >> S)) & nb2
+                if new == reach:
+                    forced |= low
+                    break
+                reach = new
+        if not forced:
+            return 2, nb
+        while forced:
+            low = forced & -forced
+            forced ^= low
+            i = low.bit_length() - 1
+            if st[i] == 2:
+                return 0, nb
+            stack.append((i, 1))
+        return 1, nb
 
-def dfs(state, cnt, stack, peers, nbrs, N):
-    while True:
-        if not propagate(state, cnt, stack, peers, nbrs):
-            return None
-        comps, arts = cuts(state, nbrs, N)
-        if comps != 1:
-            return None
-        pushed = False
-        for i in arts:
-            if state[i] == 0:
-                stack.append((i, 1))
-                pushed = True
-        if not pushed:
-            break
-    best = -1
-    bestc = 0
-    for i in range(N):
-        if state[i] == 0:
-            c = cnt[i]
-            if c > bestc:
-                bestc = c
-                best = i
-    if best < 0:
-        return state
-    for v in (1, 2):
-        s2 = state[:]
-        c2 = cnt[:]
-        st = [(best, v)]
-        if propagate(s2, c2, st, peers, nbrs):
-            r = dfs(s2, c2, st, peers, nbrs, N)
-            if r is not None:
-                return r
-    return None
+    def search(stack, st, cnt, uns, bm, lastnb):
+        while True:
+            ok, uns, bm = propagate(stack, st, cnt, uns, bm)
+            if not ok:
+                return None
+            res, nb = analyze(stack, st, uns, bm, lastnb)
+            if res == 0:
+                return None
+            lastnb = nb
+            if res == 2:
+                break
+        best = -1
+        bc = 0
+        for i in CELLS:
+            if st[i] == 0:
+                c = cnt[i]
+                if c > bc:
+                    bc = c
+                    best = i
+        if best < 0:
+            return bm
+        st2 = st[:]
+        cnt2 = cnt[:]
+        res = search([(best, 1)], st2, cnt2, uns, bm, lastnb)
+        if res is not None:
+            return res
+        st2 = st[:]
+        cnt2 = cnt[:]
+        return search([(best, 2)], st2, cnt2, uns, bm, lastnb)
+
+    return search(stack0, st0, cnt0, ALLM, 0, -1)
 
 
 def main():
@@ -223,15 +343,20 @@ def main():
         parts = line.split()
         R = int(parts[0])
         C = int(parts[1])
-        rows = lines[i + 1:i + 1 + R]
+        rows = [ln.strip() for ln in lines[i + 1:i + 1 + R]]
         i += 1 + R
-        state = solve(R, C, rows)
-        if state is None:
+        S = C + 1
+        bm = solve(R, C, rows)
+        if bm is None:
             raise SystemExit('no solution')
+        full = (1 << C) - 1
         for r in range(R):
-            base = r * C
             row = rows[r]
-            out.append(''.join('#' if state[base + c] == 2 else row[c] for c in range(C)))
+            m = (bm >> (r * S)) & full
+            if m:
+                out.append(''.join('#' if (m >> j) & 1 else row[j] for j in range(C)))
+            else:
+                out.append(row)
     with open(os.path.join(outdir, name + '.out'), 'w') as fh:
         fh.write('\n'.join(out))
         fh.write('\n')
